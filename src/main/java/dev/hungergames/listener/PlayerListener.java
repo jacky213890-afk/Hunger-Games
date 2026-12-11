@@ -25,6 +25,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.util.Vector;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -62,7 +63,14 @@ public final class PlayerListener implements Listener {
 
         if (gameManager.isCountdown()) {
             if (hasPositionChanged(from, to)) {
-                event.setTo(from);
+                // Hold the player at their assigned spawn, but allow them to turn
+                // their head and look around while waiting for the countdown.
+                Location heldPosition = from.clone();
+                heldPosition.setYaw(to.getYaw());
+                heldPosition.setPitch(to.getPitch());
+                event.setTo(heldPosition);
+                player.setVelocity(new Vector(0.0, 0.0, 0.0));
+                player.setFallDistance(0.0f);
             }
             return;
         }

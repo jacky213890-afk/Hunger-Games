@@ -1,3 +1,6 @@
+# HungerGames configuration schema version. Managed by the plugin.
+config-version: 2
+
 # Maximum number of players allowed in a party/team (1 = solo games).
 team-size: 1
 
@@ -12,7 +15,10 @@ arena:
 spawns: []
 
 settings:
-  countdown-seconds: 10
+  # Total frozen preparation period after everyone has been teleported.
+  countdown-seconds: 60
+  # Large on-screen number titles and countdown sounds begin at this many seconds.
+  countdown-title-from-seconds: 10
   teleport-batch-size: 10
   winner-display-seconds: 5
   invitation-expiry-seconds: 120

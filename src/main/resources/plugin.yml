@@ -1,7 +1,7 @@
 name: HungerGames
-version: '1.0.0'
+version: '1.1.0'
 main: dev.hungergames.HungerGamesPlugin
-description: A configurable Hunger Games plugin for Paper and Spigot 1.21.11.
+description: A configurable Hunger Games plugin with a 60-second frozen start countdown for Paper and Spigot 1.21.11.
 author: ServerAdmin
 api-version: '1.21.11'
 

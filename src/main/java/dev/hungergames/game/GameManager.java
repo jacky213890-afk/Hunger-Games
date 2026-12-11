@@ -165,7 +165,7 @@ public final class GameManager {
 
         Bukkit.broadcastMessage("§6[HungerGames] §ePreparing a match for " + players.size()
                 + " players across " + groupedPlayers.size() + " teams.");
-        sender.sendMessage("§aPlayers are being teleported in small batches. The 10-second countdown starts when they are ready.");
+        sender.sendMessage("§aPlayers are being teleported in small batches. The countdown starts when everyone is in position.");
         int batchSize = Math.max(1, Math.min(25, plugin.getConfig().getInt("settings.teleport-batch-size", 10)));
         teleportQueueIndex = 0;
         teleportTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> processTeleportBatch(batchSize), 1L, 1L);
@@ -272,7 +272,18 @@ public final class GameManager {
             stopMatch("§cNot enough players or teams remain. The match was cancelled.");
             return;
         }
-        int seconds = Math.max(1, Math.min(60, plugin.getConfig().getInt("settings.countdown-seconds", 10)));
+
+        // Give players a full minute to prepare, but only display the large on-screen
+        // countdown during the final ten seconds (or the configured threshold).
+        int seconds = Math.max(1, Math.min(600,
+                plugin.getConfig().getInt("settings.countdown-seconds", 60)));
+        int titleFromSeconds = Math.max(1, Math.min(seconds,
+                plugin.getConfig().getInt("settings.countdown-title-from-seconds", 10)));
+
+        Bukkit.broadcastMessage("§6[HungerGames] §eAll players are in position. The match begins in "
+                + seconds + " seconds. The on-screen countdown starts at "
+                + titleFromSeconds + " seconds.");
+
         countdownTask = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
             private int remaining = seconds;
 
@@ -284,7 +295,9 @@ public final class GameManager {
                     return;
                 }
                 if (remaining > 0) {
-                    showCountdown(remaining);
+                    if (remaining <= titleFromSeconds) {
+                        showCountdown(remaining, titleFromSeconds);
+                    }
                     remaining--;
                     return;
                 }
@@ -300,12 +313,12 @@ public final class GameManager {
         }, 0L, 20L);
     }
 
-    private void showCountdown(int seconds) {
+    private void showCountdown(int seconds, int titleFromSeconds) {
         forEachLivingParticipant(player -> {
             player.sendTitle(Integer.toString(seconds), "Get ready!", 0, 18, 2);
-            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.0f + (10 - seconds) * 0.04f);
+            float pitch = 0.9f + ((titleFromSeconds - seconds) * 0.035f);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, pitch);
         });
-        Bukkit.broadcastMessage("§6[HungerGames] §eStarting in " + seconds + "...");
     }
 
     public void handleDeath(Player player) {

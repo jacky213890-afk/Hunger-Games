@@ -20,6 +20,7 @@ public final class HungerGamesPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        migrateConfig();
         arenaWandKey = new NamespacedKey(this, "arena_wand");
         spawnWandKey = new NamespacedKey(this, "spawn_wand");
 
@@ -47,6 +48,24 @@ public final class HungerGamesPlugin extends JavaPlugin {
         getLogger().info("HungerGames enabled. Arena: " + arenaManager.getWorldName()
                 + ", saved spawns: " + arenaManager.getSpawnCount()
                 + ", team size: " + teamManager.getMaxTeamSize());
+    }
+
+
+    /** Applies non-destructive defaults for installations upgrading from version 1.0.0. */
+    private void migrateConfig() {
+        int configVersion = getConfig().getInt("config-version", 1);
+        if (configVersion < 2) {
+            // Version 1 shipped with a 10-second default. Upgrade that default to
+            // 60 seconds, but leave any custom value chosen by the server owner alone.
+            if (getConfig().getInt("settings.countdown-seconds", 10) == 10) {
+                getConfig().set("settings.countdown-seconds", 60);
+            }
+            if (!getConfig().contains("settings.countdown-title-from-seconds")) {
+                getConfig().set("settings.countdown-title-from-seconds", 10);
+            }
+            getConfig().set("config-version", 2);
+            saveConfig();
+        }
     }
 
     @Override

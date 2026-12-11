@@ -73,8 +73,10 @@ public final class HungerGamesCommand implements CommandExecutor, TabCompleter {
                 }
             }
             case "stop" -> {
-                if (!gameManager.stopMatch("§cThe match was stopped by an administrator.")) {
+                if (!gameManager.stopMatch("§cThe match was stopped by an administrator. The server will remain online.")) {
                     sender.sendMessage("§eThere is no active match to stop.");
+                } else {
+                    sender.sendMessage("§aThe Hunger Games match has stopped. The Minecraft server is still running.");
                 }
             }
             case "info" -> sendInfo(sender);
