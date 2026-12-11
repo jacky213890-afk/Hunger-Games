@@ -1,0 +1,18 @@
+# Maximum number of players allowed in a party/team (1 = solo games).
+team-size: 1
+
+# The arena corners are set in-game using /hg wand.
+arena:
+  world: ''
+  pos1: {}
+  pos2: {}
+
+# Spawn points are added in-game using /hg spawnwand.
+# Each point stores its world, coordinates, yaw, and pitch.
+spawns: []
+
+settings:
+  countdown-seconds: 10
+  teleport-batch-size: 10
+  winner-display-seconds: 5
+  invitation-expiry-seconds: 120

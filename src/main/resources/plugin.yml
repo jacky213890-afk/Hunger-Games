@@ -1,0 +1,24 @@
+name: HungerGames
+version: '1.0.0'
+main: dev.hungergames.HungerGamesPlugin
+description: A configurable Hunger Games plugin for Paper and Spigot 1.21.11.
+author: ServerAdmin
+api-version: '1.21.11'
+
+commands:
+  hg:
+    description: Hunger Games administration commands.
+    usage: /hg <wand|spawnwand|clearspawns|teamsize|stop|info>
+    permission: hungergames.admin
+  start:
+    description: Immediately start a Hunger Games match.
+    usage: /start
+    permission: hungergames.admin
+  team:
+    description: Create and manage your Hunger Games team.
+    usage: /team <create|invite|accept|leave|list>
+
+permissions:
+  hungergames.admin:
+    description: Allows administration of Hunger Games matches and arena setup.
+    default: op
