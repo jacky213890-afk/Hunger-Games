@@ -1,5 +1,5 @@
 # HungerGames configuration schema version. Managed by the plugin.
-config-version: 2
+config-version: 3
 
 # Maximum number of players allowed in a party/team (1 = solo games).
 team-size: 1
@@ -22,3 +22,57 @@ settings:
   teleport-batch-size: 10
   winner-display-seconds: 5
   invitation-expiry-seconds: 120
+
+loot:
+  enabled: true
+  min-items-per-chest: 3
+  max-items-per-chest: 7
+  items:
+    - material: WOODEN_SWORD
+      min-amount: 1
+      max-amount: 1
+      weight: 18
+    - material: STONE_SWORD
+      min-amount: 1
+      max-amount: 1
+      weight: 12
+    - material: IRON_SWORD
+      min-amount: 1
+      max-amount: 1
+      weight: 5
+    - material: BOW
+      min-amount: 1
+      max-amount: 1
+      weight: 8
+    - material: ARROW
+      min-amount: 4
+      max-amount: 12
+      weight: 16
+    - material: BREAD
+      min-amount: 1
+      max-amount: 4
+      weight: 22
+    - material: COOKED_BEEF
+      min-amount: 1
+      max-amount: 3
+      weight: 14
+    - material: GOLDEN_APPLE
+      min-amount: 1
+      max-amount: 1
+      weight: 3
+    - material: LEATHER_CHESTPLATE
+      min-amount: 1
+      max-amount: 1
+      weight: 12
+    - material: IRON_HELMET
+      min-amount: 1
+      max-amount: 1
+      weight: 6
+    - material: SHIELD
+      min-amount: 1
+      max-amount: 1
+      weight: 5
+    - material: COBBLESTONE
+      min-amount: 8
+      max-amount: 16
+      weight: 15
