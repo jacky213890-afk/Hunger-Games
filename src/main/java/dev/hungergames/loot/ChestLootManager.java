@@ -8,7 +8,12 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
@@ -19,22 +24,32 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Refills all chests inside the configured arena cuboid with random loot. */
-public final class ChestLootManager {
+/**
+ * Refills arena chests without freezing the server:
+ * - Instantly refills chests in already-loaded chunks on match start.
+ * - Lazily refills any remaining arena chests the first time they are opened in a match.
+ */
+public final class ChestLootManager implements Listener {
     private final HungerGamesPlugin plugin;
     private final ArenaManager arenaManager;
+    private final Set<Location> refilledThisMatch = new HashSet<>();
+    private boolean matchLootActive = false;
 
     public ChestLootManager(HungerGamesPlugin plugin, ArenaManager arenaManager) {
         this.plugin = plugin;
         this.arenaManager = arenaManager;
+        plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
 
     /**
-     * Scans the arena cuboid and refills every chest found.
+     * Resets chest tracking for a new match and refills all currently loaded arena chests.
      *
-     * @return the number of chest inventories refilled
+     * @return the number of loaded chest inventories refilled immediately
      */
     public int refillArenaChests() {
+        refilledThisMatch.clear();
+        matchLootActive = false;
+
         if (!plugin.getConfig().getBoolean("loot.enabled", true)) {
             return 0;
         }
@@ -47,6 +62,8 @@ public final class ChestLootManager {
             plugin.getLogger().warning("Chest refill skipped: loot.items in config.yml is empty or invalid.");
             return 0;
         }
+
+        matchLootActive = true;
 
         int totalWeight = lootTable.stream().mapToInt(LootEntry::weight).sum();
         int minItems = Math.max(1, plugin.getConfig().getInt("loot.min-items-per-chest", 3));
@@ -68,37 +85,69 @@ public final class ChestLootManager {
         int minChunkZ = minZ >> 4;
         int maxChunkZ = maxZ >> 4;
 
-        Set<Location> refilledInventories = new HashSet<>();
         int refilledCount = 0;
 
-        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
-            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
-                Chunk chunk = world.getChunkAt(cx, cz);
-                for (BlockState state : chunk.getTileEntities()) {
-                    if (!(state instanceof Chest chest)) {
-                        continue;
-                    }
-                    int bx = chest.getX();
-                    int by = chest.getY();
-                    int bz = chest.getZ();
-                    if (bx < minX || bx > maxX || by < minY || by > maxY || bz < minZ || bz > maxZ) {
-                        continue;
-                    }
-
-                    Inventory inventory = chest.getInventory();
-                    Location invLocation = inventory.getLocation();
-                    if (invLocation != null && !refilledInventories.add(invLocation)) {
-                        // Already filled the other half of this double chest.
-                        continue;
-                    }
-
-                    fillInventory(inventory, lootTable, totalWeight, minItems, maxItems);
-                    refilledCount++;
+        // Only scan already-loaded chunks so large arenas never freeze the server.
+        for (Chunk chunk : world.getLoadedChunks()) {
+            int cx = chunk.getX();
+            int cz = chunk.getZ();
+            if (cx < minChunkX || cx > maxChunkX || cz < minChunkZ || cz > maxChunkZ) {
+                continue;
+            }
+            for (BlockState state : chunk.getTileEntities()) {
+                if (!(state instanceof Chest chest)) {
+                    continue;
                 }
+                int bx = chest.getX();
+                int by = chest.getY();
+                int bz = chest.getZ();
+                if (bx < minX || bx > maxX || by < minY || by > maxY || bz < minZ || bz > maxZ) {
+                    continue;
+                }
+
+                Inventory inventory = chest.getInventory();
+                Location invLocation = inventory.getLocation();
+                if (invLocation != null && !refilledThisMatch.add(invLocation)) {
+                    continue;
+                }
+
+                fillInventory(inventory, lootTable, totalWeight, minItems, maxItems);
+                refilledCount++;
             }
         }
 
         return refilledCount;
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryOpen(InventoryOpenEvent event) {
+        if (!matchLootActive || !arenaManager.isReady()) {
+            return;
+        }
+        Inventory inventory = event.getInventory();
+        InventoryHolder holder = inventory.getHolder();
+        if (!(holder instanceof Chest) && !(holder instanceof DoubleChest)) {
+            return;
+        }
+
+        Location invLocation = inventory.getLocation();
+        if (invLocation == null || !arenaManager.isInside(invLocation)) {
+            return;
+        }
+        if (!refilledThisMatch.add(invLocation)) {
+            // Already refilled earlier in this match.
+            return;
+        }
+
+        List<LootEntry> lootTable = loadLootTable();
+        if (lootTable.isEmpty()) {
+            return;
+        }
+        int totalWeight = lootTable.stream().mapToInt(LootEntry::weight).sum();
+        int minItems = Math.max(1, plugin.getConfig().getInt("loot.min-items-per-chest", 3));
+        int maxItems = Math.max(minItems, plugin.getConfig().getInt("loot.max-items-per-chest", 7));
+
+        fillInventory(inventory, lootTable, totalWeight, minItems, maxItems);
     }
 
     private void fillInventory(Inventory inventory, List<LootEntry> lootTable, int totalWeight,
