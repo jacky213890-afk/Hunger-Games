@@ -2,6 +2,7 @@ package dev.hungergames.game;
 
 import dev.hungergames.HungerGamesPlugin;
 import dev.hungergames.arena.ArenaManager;
+import dev.hungergames.loot.ChestLootManager;
 import dev.hungergames.team.TeamManager;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -32,6 +33,7 @@ public final class GameManager {
     private final HungerGamesPlugin plugin;
     private final ArenaManager arenaManager;
     private final TeamManager teamManager;
+    private final ChestLootManager chestLootManager;
 
     private State state = State.IDLE;
     private final LinkedHashSet<UUID> participants = new LinkedHashSet<>();
@@ -49,10 +51,12 @@ public final class GameManager {
     private BukkitTask countdownTask;
     private BukkitTask finishTask;
 
-    public GameManager(HungerGamesPlugin plugin, ArenaManager arenaManager, TeamManager teamManager) {
+    public GameManager(HungerGamesPlugin plugin, ArenaManager arenaManager,
+                       TeamManager teamManager, ChestLootManager chestLootManager) {
         this.plugin = plugin;
         this.arenaManager = arenaManager;
         this.teamManager = teamManager;
+        this.chestLootManager = chestLootManager;
     }
 
     public State getState() {
@@ -161,6 +165,11 @@ public final class GameManager {
             state = State.IDLE;
             sender.sendMessage("§cCould not assign a unique spawn to every player. Check your spawn setup.");
             return false;
+        }
+
+        int refilledChests = chestLootManager.refillArenaChests();
+        if (refilledChests > 0) {
+            plugin.getLogger().info("Refilled " + refilledChests + " arena chest(s) before match start.");
         }
 
         Bukkit.broadcastMessage("§6[HungerGames] §ePreparing a match for " + players.size()
