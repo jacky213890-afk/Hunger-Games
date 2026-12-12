@@ -210,4 +210,314 @@ public final class GameManager {
     }
 
     /** Selects a compact group of unused spawns, so party members start close together. */
-    private List<Location> chooseNearestCluster(List
+    private List<Location> chooseNearestCluster(List<Location> available, int amount) {
+        if (amount <= 0 || available.size() < amount) {
+            return List.of();
+        }
+        if (amount == 1) {
+            return List.of(available.get(0));
+        }
+
+        List<Location> best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (Location anchor : available) {
+            List<Location> nearest = new ArrayList<>(available);
+            nearest.sort(Comparator.comparingDouble(anchor::distanceSquared));
+            List<Location> candidate = new ArrayList<>(nearest.subList(0, amount));
+            double score = candidate.stream().mapToDouble(anchor::distanceSquared).sum();
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best == null ? List.of() : best;
+    }
+
+    private void processTeleportBatch(int batchSize) {
+        if (state != State.COUNTDOWN) {
+            cancelTask(teleportTask);
+            teleportTask = null;
+            return;
+        }
+        int processed = 0;
+        while (processed < batchSize && teleportQueueIndex < teleportQueue.size()) {
+            TeleportEntry entry = teleportQueue.get(teleportQueueIndex++);
+            Player player = Bukkit.getPlayer(entry.playerId());
+            if (player == null || !player.isOnline()) {
+                stopMatch("§cA player disconnected during setup. The match was cancelled.");
+                return;
+            }
+
+            player.setGameMode(GameMode.SURVIVAL);
+            player.setHealth(player.getMaxHealth());
+            player.setFoodLevel(20);
+            player.setSaturation(20.0f);
+            player.setFireTicks(0);
+            player.setFallDistance(0.0f);
+
+            permittedSetupTeleports.add(player.getUniqueId());
+            boolean success;
+            try {
+                success = player.teleport(entry.location());
+            } finally {
+                permittedSetupTeleports.remove(player.getUniqueId());
+            }
+            if (!success) {
+                stopMatch("§cA player could not be teleported. The match was cancelled.");
+                return;
+            }
+            processed++;
+        }
+
+        if (teleportQueueIndex >= teleportQueue.size()) {
+            cancelTask(teleportTask);
+            teleportTask = null;
+            beginCountdown();
+        }
+    }
+
+    private void beginCountdown() {
+        if (state != State.COUNTDOWN || getRemainingPlayers() < 2 || getRemainingTeams() < 2) {
+            stopMatch("§cNot enough players or teams remain. The match was cancelled.");
+            return;
+        }
+
+        // Give players a full minute to prepare, but only display the large on-screen
+        // countdown during the final ten seconds (or the configured threshold).
+        int seconds = Math.max(1, Math.min(600,
+                plugin.getConfig().getInt("settings.countdown-seconds", 60)));
+        int titleFromSeconds = Math.max(1, Math.min(seconds,
+                plugin.getConfig().getInt("settings.countdown-title-from-seconds", 10)));
+
+        Bukkit.broadcastMessage("§6[HungerGames] §eAll players are in position. The match begins in "
+                + seconds + " seconds. The on-screen countdown starts at "
+                + titleFromSeconds + " seconds.");
+
+        countdownTask = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
+            private int remaining = seconds;
+
+            @Override
+            public void run() {
+                if (state != State.COUNTDOWN) {
+                    cancelTask(countdownTask);
+                    countdownTask = null;
+                    return;
+                }
+                if (remaining > 0) {
+                    if (remaining <= titleFromSeconds) {
+                        showCountdown(remaining, titleFromSeconds);
+                    }
+                    remaining--;
+                    return;
+                }
+                cancelTask(countdownTask);
+                countdownTask = null;
+                state = State.ACTIVE;
+                Bukkit.broadcastMessage("§6[HungerGames] §aThe games have begun! Good luck!");
+                forEachLivingParticipant(player -> {
+                    player.sendTitle("GO!", "The Hunger Games have begun", 2, 40, 6);
+                    player.playSound(player.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.8f, 1.2f);
+                });
+            }
+        }, 0L, 20L);
+    }
+
+    private void showCountdown(int seconds, int titleFromSeconds) {
+        forEachLivingParticipant(player -> {
+            player.sendTitle(Integer.toString(seconds), "Get ready!", 0, 18, 2);
+            float pitch = 0.9f + ((titleFromSeconds - seconds) * 0.035f);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, pitch);
+        });
+    }
+
+    public void handleDeath(Player player) {
+        if (!participants.contains(player.getUniqueId())) {
+            return;
+        }
+        if (state == State.COUNTDOWN) {
+            stopMatch("§cA participant was eliminated before the game began. The match was cancelled.");
+            return;
+        }
+        if (state != State.ACTIVE || !eliminated.add(player.getUniqueId())) {
+            return;
+        }
+        deathLocations.put(player.getUniqueId(), player.getLocation().clone());
+        broadcastElimination(player.getName(), "was eliminated");
+        checkWinCondition();
+    }
+
+    public void handleQuit(Player player) {
+        UUID playerId = player.getUniqueId();
+        GameMode lateJoinMode = lateJoinOriginalGameModes.remove(playerId);
+        if (lateJoinMode != null) {
+            player.setGameMode(lateJoinMode);
+        }
+        if (!participants.contains(playerId)) {
+            return;
+        }
+        if (state == State.COUNTDOWN) {
+            stopMatch("§cA participant disconnected during setup. The match was cancelled.");
+            return;
+        }
+        if (state == State.ACTIVE && eliminated.add(playerId)) {
+            broadcastElimination(player.getName(), "left the match and was eliminated");
+            checkWinCondition();
+        }
+        // Restore before the player data is saved on logout, including players who had already died.
+        GameMode original = originalGameModes.get(playerId);
+        if (original != null) {
+            player.setGameMode(original);
+        }
+    }
+
+    private void broadcastElimination(String playerName, String reason) {
+        Bukkit.broadcastMessage("§6[HungerGames] §e" + playerName + " " + reason + ". §7Remaining: "
+                + getRemainingPlayers() + " players in " + getRemainingTeams() + " teams.");
+    }
+
+    private void checkWinCondition() {
+        if (state != State.ACTIVE || getRemainingTeams() > 1) {
+            return;
+        }
+        List<Player> winners = new ArrayList<>();
+        if (getRemainingTeams() == 1) {
+            for (UUID uuid : participants) {
+                if (isAlive(uuid)) {
+                    Player player = Bukkit.getPlayer(uuid);
+                    if (player != null) {
+                        winners.add(player);
+                    }
+                }
+            }
+        }
+        declareWinner(winners);
+    }
+
+    private void declareWinner(List<Player> winners) {
+        if (state != State.ACTIVE) {
+            return;
+        }
+        state = State.FINISHING;
+        if (winners.isEmpty()) {
+            Bukkit.broadcastMessage("§6[HungerGames] §cNo team survived. The match is over!");
+        } else if (winners.size() == 1) {
+            Bukkit.broadcastMessage("§6[HungerGames] §6" + winners.get(0).getName() + " §ahas won the Hunger Games!");
+        } else {
+            String names = String.join(", ", winners.stream().map(Player::getName).toList());
+            Bukkit.broadcastMessage("§6[HungerGames] §aTeam victory! Winners: §e" + names);
+        }
+        for (Player player : winners) {
+            player.sendTitle("VICTORY!", "You survived the Hunger Games", 4, 80, 10);
+            player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
+        }
+
+        int delaySeconds = Math.max(0, Math.min(30, plugin.getConfig().getInt("settings.winner-display-seconds", 5)));
+        finishTask = Bukkit.getScheduler().runTaskLater(plugin, this::finishMatch, delaySeconds * 20L);
+    }
+
+    public boolean stopMatch(String message) {
+        if (state == State.IDLE) {
+            return false;
+        }
+        Bukkit.broadcastMessage("§6[HungerGames] " + message);
+        finishMatch();
+        return true;
+    }
+
+    private void finishMatch() {
+        cancelTask(teleportTask);
+        cancelTask(countdownTask);
+        cancelTask(finishTask);
+        teleportTask = null;
+        countdownTask = null;
+        finishTask = null;
+        restoreOriginalGameModes();
+        clearMatchData();
+        state = State.IDLE;
+        Bukkit.broadcastMessage("§6[HungerGames] §7Match state has been reset. An admin can start another game with /start.");
+    }
+
+    private void restoreOriginalGameModes() {
+        for (Map.Entry<UUID, GameMode> entry : originalGameModes.entrySet()) {
+            Player player = Bukkit.getPlayer(entry.getKey());
+            if (player != null && player.isOnline()) {
+                player.setGameMode(entry.getValue());
+            }
+        }
+        for (Map.Entry<UUID, GameMode> entry : lateJoinOriginalGameModes.entrySet()) {
+            Player player = Bukkit.getPlayer(entry.getKey());
+            if (player != null && player.isOnline()) {
+                player.setGameMode(entry.getValue());
+            }
+        }
+    }
+
+    private void clearMatchData() {
+        participants.clear();
+        eliminated.clear();
+        originalGameModes.clear();
+        lateJoinOriginalGameModes.clear();
+        matchTeams.clear();
+        assignedSpawns.clear();
+        deathLocations.clear();
+        permittedSetupTeleports.clear();
+        teleportQueue.clear();
+        teleportQueueIndex = 0;
+    }
+
+    private void cancelTask(BukkitTask task) {
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
+    private boolean isAlive(UUID playerId) {
+        return participants.contains(playerId) && !eliminated.contains(playerId) && Bukkit.getPlayer(playerId) != null;
+    }
+
+    private void forEachLivingParticipant(java.util.function.Consumer<Player> action) {
+        for (UUID uuid : participants) {
+            if (isAlive(uuid)) {
+                Player player = Bukkit.getPlayer(uuid);
+                if (player != null) {
+                    action.accept(player);
+                }
+            }
+        }
+    }
+
+    public Location getSpectatorLocation(UUID playerId) {
+        Location deathLocation = deathLocations.get(playerId);
+        if (deathLocation != null && arenaManager.isInside(deathLocation)) {
+            return deathLocation.clone();
+        }
+        Location assigned = assignedSpawns.get(playerId);
+        if (assigned != null) {
+            return assigned.clone();
+        }
+        return null;
+    }
+
+    public void handleJoin(Player player) {
+        if (!isRunning()) {
+            return;
+        }
+        UUID playerId = player.getUniqueId();
+        if (participants.contains(playerId)) {
+            // A disconnected participant is not allowed to re-enter the active match.
+            player.setGameMode(GameMode.SPECTATOR);
+        } else {
+            lateJoinOriginalGameModes.putIfAbsent(playerId, player.getGameMode());
+            player.setGameMode(GameMode.SPECTATOR);
+        }
+        player.sendMessage("§eA Hunger Games match is in progress. You have joined as a spectator.");
+    }
+
+    public void shutdown() {
+        if (state != State.IDLE) {
+            finishMatch();
+        }
+    }
+
+    private record TeleportEntry(UUID playerId, Location location) { }
+}
