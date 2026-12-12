@@ -6,15 +6,19 @@ import dev.hungergames.command.TeamCommand;
 import dev.hungergames.game.GameManager;
 import dev.hungergames.listener.PlayerListener;
 import dev.hungergames.listener.WandListener;
+import dev.hungergames.loot.ChestLootManager;
 import dev.hungergames.team.TeamManager;
 import org.bukkit.NamespacedKey;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.List;
 
 public final class HungerGamesPlugin extends JavaPlugin {
     private NamespacedKey arenaWandKey;
     private NamespacedKey spawnWandKey;
     private ArenaManager arenaManager;
     private TeamManager teamManager;
+    private ChestLootManager chestLootManager;
     private GameManager gameManager;
 
     @Override
@@ -26,7 +30,8 @@ public final class HungerGamesPlugin extends JavaPlugin {
 
         arenaManager = new ArenaManager(this);
         teamManager = new TeamManager(this);
-        gameManager = new GameManager(this, arenaManager, teamManager);
+        chestLootManager = new ChestLootManager(this, arenaManager);
+        gameManager = new GameManager(this, arenaManager, teamManager, chestLootManager);
 
         getServer().getPluginManager().registerEvents(new WandListener(this, arenaManager, gameManager), this);
         getServer().getPluginManager().registerEvents(new PlayerListener(this, gameManager, arenaManager), this);
@@ -50,8 +55,7 @@ public final class HungerGamesPlugin extends JavaPlugin {
                 + ", team size: " + teamManager.getMaxTeamSize());
     }
 
-
-    /** Applies non-destructive defaults for installations upgrading from version 1.0.0. */
+    /** Applies non-destructive defaults for installations upgrading from earlier versions. */
     private void migrateConfig() {
         int configVersion = getConfig().getInt("config-version", 1);
         if (configVersion < 2) {
@@ -64,6 +68,18 @@ public final class HungerGamesPlugin extends JavaPlugin {
                 getConfig().set("settings.countdown-title-from-seconds", 10);
             }
             getConfig().set("config-version", 2);
+            saveConfig();
+        }
+        if (configVersion < 3) {
+            if (!getConfig().contains("loot")) {
+                getConfig().set("loot.enabled", true);
+                getConfig().set("loot.min-items-per-chest", 3);
+                getConfig().set("loot.max-items-per-chest", 7);
+                getConfig().set("loot.items", getConfig().getDefaults() != null
+                        ? getConfig().getDefaults().getMapList("loot.items")
+                        : List.of());
+            }
+            getConfig().set("config-version", 3);
             saveConfig();
         }
     }
